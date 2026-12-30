@@ -23,7 +23,7 @@
     <div class="row"><button class="btn ghost kind on" data-k="move">Moving signs</button><button class="btn ghost kind" data-k="still">Still signs</button></div>
     <div class="steps3"><button class="card step" data-s="0"><b>1. Record</b><span>Show a sign many times</span></button><button class="card step" data-s="1"><b>2. Train</b><span>Teach the computer, then back up</span></button><button class="card step" data-s="2"><b>3. Test</b><span>Check what it gets right</span></button></div>
     <div class="card" style="margin:16px 0"><b>Keep your work safe.</b> <span class="muted">Save a backup before you record or train. One file holds both models and your recordings.</span>
-      <div class="row"><button class="btn" id="save">Back up everything</button><button class="btn ghost" id="pub">Make website model file</button><label class="btn ghost">Restore a backup<input type="file" id="load" accept=".json" hidden></label></div><p id="msg" class="muted" role="status"></p></div>
+      <div class="row"><button class="btn" id="save">Back up everything</button><button class="btn" id="up">Publish online</button><button class="btn ghost" id="latest">Get latest shared model</button><button class="btn ghost" id="pub">Make website model file</button><label class="btn ghost">Restore a backup<input type="file" id="load" accept=".json" hidden></label></div><p id="msg" class="muted" role="status"></p></div>
     <div class="card" id="consent" hidden>
       <h2>Data Privacy Notice &amp; Consent</h2>
       <p>Welcome to our Filipino Sign Language (FSL) Recognition study. Before you record and train a sign, please read how your data is handled.</p>
@@ -80,6 +80,7 @@
 </div>
 </main>
 <div id="shell-foot"></div>
+<script src="js/online.js"></script>
 <script src="js/shell.js"></script>
 <script>
 (function(){
@@ -102,8 +103,10 @@
   function ask(q){return new Promise(function(ok,no){q.onsuccess=function(){ok(q.result)};q.onerror=function(){no(q.error)};});}
   function own(){var q=indexedDB.open("fsl-own",1);q.onupgradeneeded=function(){q.result.createObjectStore("seq",{autoIncrement:true});};return ask(q);}
   function b64(w){return new Promise(function(ok){var r=new FileReader();r.onload=function(){ok(r.result)};r.readAsDataURL(new Blob([].concat(w)));});}
+  $("up").onclick=function(){$("save").onclick("online")};
+  $("latest").onclick=function(){window.FSLOnline.getLatest($("msg")).catch(function(e){$("msg").textContent="Failed: "+e.message;});};
   $("pub").onclick=function(){$("save").onclick(true)};
-  $("save").onclick=async function(pub){pub=pub===true;try{
+  $("save").onclick=async function(pub){var online=pub==="online";pub=pub===true||online;try{
     var out={models:{},store:{},recordings:[]},have=await tf.io.listModels();
     for(var p of MODELS){if(!have["indexeddb://"+p[0]])continue;var m=await tf.loadLayersModel("indexeddb://"+p[0]);
       await m.save(tf.io.withSaveHandler(async function(a){out.models[p[0]]={modelTopology:a.modelTopology,weightSpecs:a.weightSpecs,weights:await b64(a.weightData)};return{modelArtifactsInfo:{dateSaved:new Date(),modelTopologyType:"JSON"}};}));}
@@ -111,6 +114,7 @@
     var db=await own(),all=await ask(db.transaction("seq").objectStore("seq").getAll());
     out.recordings=all.map(function(r){return{label:r.label,f:Array.from(r.f)};});
     if(pub){delete out.store["fsl-samples"];out.recordings=[];out.made=new Date().toISOString();try{out.participant=JSON.parse(localStorage.getItem("fsl-consent")).id;}catch(e){}}
+    if(online){await window.FSLOnline.publish(out,$("msg"));return;}
     var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:"application/json"}));a.download=pub?"models.json":"fsl-backup-"+new Date().toISOString().slice(0,10)+".json";a.click();
     $("msg").textContent="Saved: "+Object.keys(out.models).length+" models, "+out.recordings.length+" moving recordings"+(out.store["fsl-samples"]?", still samples":"")+". Check your Downloads folder.";
   }catch(e){$("msg").textContent="Backup failed: "+e.message;}};
@@ -176,7 +180,7 @@
 </script>
 <script>
 (function(){
-  var EMAIL="[Research Team Email]"; // put your team email here
+  var EMAIL=window.FSLOnline.email; // set in js/online.js
   var $=function(i){return document.getElementById(i)},box=$("consent");
   box.querySelector(".mail").textContent=EMAIL;
   function age(){var r=box.querySelector("input[name=age]:checked");return r&&r.value;}

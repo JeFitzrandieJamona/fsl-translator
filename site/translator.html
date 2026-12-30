@@ -64,6 +64,7 @@ THANK YOU</textarea></label>
 </div>
 </main>
 <div id="shell-foot"></div>
+<script src="js/online.js"></script>
 <script src="js/shell.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script type="module" src="js/engine.js"></script>
@@ -104,8 +105,8 @@ THANK YOU</textarea></label>
 (async function(){
   var b=document.getElementById("start"),st=document.getElementById("status");b.disabled=true;
   try{
-    var res=await fetch("models/models.json",{cache:"no-cache"});if(!res.ok)return;
-    var j=await res.json(),stamp=localStorage.getItem("fsl-published"),have=await tf.io.listModels();
+    var j=await window.FSLOnline.published();if(!j)return;
+    var stamp=localStorage.getItem("fsl-published"),have=await tf.io.listModels();
     // never replace models trained in this browser
     if(stamp===j.made||(!stamp&&(have["indexeddb://fsl-model"]||have["indexeddb://fsl-seq-model"])))return;
     st.textContent="Loading signs...";

@@ -16,7 +16,7 @@
   const NUMWORD = /^(ZERO|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)$/i;
   async function signs() {
     let pub = {}, m = null;
-    try { const r = await fetch("models/models.json", { cache: "no-cache" }); if (r.ok) pub = (await r.json()).store || {}; } catch (e) {}
+    const shared = window.FSLOnline && await window.FSLOnline.published(); if (shared) pub = shared.store || {};
     try { m = await (await fetch("../data/seq/meta.json")).json(); } catch (e) {}
     const read = k => {
       try {
