@@ -279,7 +279,8 @@
           return;
         }
         const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
-        landmarker = await HandLandmarker.createFromOptions(fileset, {
+        statusEl.textContent = "Loading hand finder ...";
+        const handOptions = {
           baseOptions: {
             modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
             delegate: "GPU"
@@ -289,7 +290,10 @@
           minHandDetectionConfidence: 0.4,
           minHandPresenceConfidence: 0.4,
           minTrackingConfidence: 0.4
-        });
+        };
+        try { landmarker = await HandLandmarker.createFromOptions(fileset, handOptions); }
+        catch (e) { handOptions.baseOptions.delegate = "CPU"; landmarker = await HandLandmarker.createFromOptions(fileset, handOptions); }
+        statusEl.textContent = "Opening camera ...";
         video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
         video.addEventListener("loadeddata", () => {
           canvas.width = video.videoWidth; canvas.height = video.videoHeight;
@@ -299,7 +303,7 @@
         }, { once: true });
       } catch (err) {
         console.error(err);
-        statusEl.textContent = "Error: " + err.message;
+        statusEl.textContent = "Error after '" + statusEl.textContent + "' " + (err.message || err.name || (err.type && "could not download (" + err.type + ")") || String(err));
       }
     }
 
