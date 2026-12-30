@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BODY 138 - FSL Translator - Train the word model</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #111; color: #eee; }
+  .row { margin: 10px 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  button { padding: 8px 14px; font-size: 16px; cursor: pointer; }
+  input[type=number] { padding: 6px; font-size: 16px; }
+  pre { background: #1c1c1c; padding: 12px; max-width: 760px; max-height: 460px; overflow: auto; white-space: pre-wrap; }
+  #info { margin: 8px 0; max-width: 760px; }
+  p.note { max-width: 760px; color: #aab; }
+</style>
+</head>
+<body>
+  <h1>Body model (138): Train the word model (movement signs)</h1>
+  <p class="note">Uses <b>data/seq_body/sequences.f32</b> and <b>data/seq_body/meta.json</b> made by extract_sequences.py.
+  Open this page with Live Server from the fsl-translator folder.</p>
+
+  <div class="row">
+    <button id="load">Load from data/seq_body</button>
+    <label>or pick files: meta.json <input type="file" id="fmeta" accept=".json"></label>
+    <label>sequences.f32 <input type="file" id="fseq"></label>
+  </div>
+  <div class="row">
+    <label>Add my own recordings (my_sequences.json from collect_seq.html): <input type="file" id="fmine" accept=".json"></label>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="sep" checked> Keep dataset labels separate (MOTHER|fsl105 and MOTHER|transactional are different classes; they are added together when an answer is shown)</label>
+  </div>
+  <div id="info">Nothing loaded yet.</div>
+
+  <div class="row">
+    <label>Epochs <input type="number" id="epochs" value="40" min="5" max="200" style="width:70px"></label>
+    <label>Augmented copies per sample <input type="number" id="copies" value="2" min="0" max="5" style="width:60px"></label>
+    <label><input type="checkbox" id="mirror" checked> Include mirrored (other-hand) copies</label>
+    <label><input type="checkbox" id="cpu"> Use CPU (slower, safest)</label>
+  </div>
+  <div class="row">
+    <button id="train" disabled>Train</button>
+    <button id="backup" disabled>Download model backup</button>
+  </div>
+  <pre id="log">Training log will appear here.</pre>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script>
+    // <core>
+    const T = 30, F = 138;   // frames per sequence, numbers per frame (must match extract_sequences.py)
+
+    function gauss() {
+      let u = 0, v = 0;
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    }
+
+    // Slightly changed copy of one sequence: small turn, small noise, small shift, optional mirror.
+    // Frame layout: [left hand 63][right hand 63][left wrist x,y][right wrist x,y]
+    function augmentSeq(src, doMirror) {
+      const out = new Float32Array(T * F);
+      const flip = doMirror && Math.random() < 0.5;
+      const ang = (Math.random() * 2 - 1) * 10 * Math.PI / 180;
+      const cs = Math.cos(ang), sn = Math.sin(ang);
+      const dx = (Math.random() * 2 - 1) * 0.05, dy = (Math.random() * 2 - 1) * 0.05;
+      for (let t = 0; t < T; t++) {
+        const b = t * F;
+        for (let h = 0; h < 2; h++) {          // h = hand slot in the copy
+          const s = flip ? 1 - h : h;          // hand slot it comes from
+          const so = b + s * 63, dof = b + h * 63;
+          let present = false;
+          for (let k = 0; k < 63; k++) { if (src[so + k] !== 0) { present = true; break; } }
+          if (!present) continue;              // hand not visible: keep zeros
+          for (let j = 0; j < 21; j++) {
+            let x = src[so + j * 3], y = src[so + j * 3 + 1];
+            const z = src[so + j * 3 + 2];
+            if (flip) x = -x;
+            out[dof + j * 3] = x * cs - y * sn + gauss() * 0.01;
+            out[dof + j * 3 + 1] = x * sn + y * cs + gauss() * 0.01;
+            out[dof + j * 3 + 2] = z + gauss() * 0.01;
+          }
+          // body-relative offsets (nose: 130+, shoulder middle: 134+); mirroring flips x
+          for (const at of [130, 134]) {
+            out[b + at + h * 2] = (flip ? -1 : 1) * src[b + at + s * 2] + gauss() * 0.02;
+            out[b + at + h * 2 + 1] = src[b + at + s * 2 + 1] + gauss() * 0.02;
+          }
+          let wx = src[b + 126 + s * 2];
+          const wy = src[b + 127 + s * 2];
+          if (flip) wx = 1 - wx;
+          out[b + 126 + h * 2] = wx + dx;
+          out[b + 127 + h * 2] = wy + dy;
+        }
+      }
+      return out;
+    }
+
+    function buildModel(numClasses) {
+      const m = tf.sequential();
+      m.add(tf.layers.gru({ units: 128, inputShape: [T, F], returnSequences: false }));
+      m.add(tf.layers.dropout({ rate: 0.3 }));
+      m.add(tf.layers.dense({ units: 128, activation: "relu" }));
+      m.add(tf.layers.dropout({ rate: 0.3 }));
+      m.add(tf.layers.dense({ units: numClasses, activation: "softmax" }));
+      m.compile({ optimizer: tf.train.adam(0.001), loss: "categoricalCrossentropy", metrics: ["accuracy"] });
+      return m;
+    }
+
+    function shuffle(a) {
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    // Validation = the clips FSL-105 marked as "test" + 20% of each Transactional sign
+    function splitIndices(meta) {
+      const val = [], train = [], trans = {};
+      meta.items.forEach((it, i) => {
+        if (it.source === "fsl105") (it.split === "test" ? val : train).push(i);
+        else (trans[it.label] = trans[it.label] || []).push(i);
+      });
+      for (const arr of Object.values(trans)) {
+        shuffle(arr);
+        const nVal = arr.length > 1 ? Math.max(1, Math.round(arr.length * 0.2)) : 0;
+        val.push(...arr.slice(0, nVal));
+        train.push(...arr.slice(nVal));
+      }
+      return { train, val };
+    }
+
+    // Training is done in small batches, so the graphics card never holds the whole data set.
+    function isBroken(loss, acc, ep) {
+      return !isFinite(loss) || (ep >= 3 && (loss === 0 || acc === 0));
+    }
+
+    async function trainEpoch(m, buf, y, n, C, B) {
+      const order = shuffle(Array.from({ length: n }, (_, i) => i));
+      const L = T * F;
+      let lossSum = 0, accSum = 0;
+      for (let s = 0; s < n; s += B) {
+        const e = Math.min(n, s + B), cnt = e - s;
+        const xb = new Float32Array(cnt * L), yb = new Int32Array(cnt);
+        for (let k = 0; k < cnt; k++) {
+          const i = order[s + k];
+          xb.set(buf.subarray(i * L, (i + 1) * L), k * L);
+          yb[k] = y[i];
+        }
+        const xt = tf.tensor3d(xb, [cnt, T, F]);
+        const yt = tf.oneHot(tf.tensor1d(yb, "int32"), C);
+        const r = await m.trainOnBatch(xt, yt);
+        const arr = Array.isArray(r) ? r : [r];
+        lossSum += arr[0] * cnt;
+        accSum += (arr[1] || 0) * cnt;
+        xt.dispose(); yt.dispose();
+        if ((s / B) % 10 === 0) await tf.nextFrame();
+      }
+      return { loss: lossSum / n, acc: accSum / n };
+    }
+
+    function predictAll(m, buf, n) {
+      const out = new Int32Array(n);
+      for (let s = 0; s < n; s += 128) {
+        const e = Math.min(n, s + 128);
+        const x = tf.tensor3d(buf.subarray(s * T * F, e * T * F), [e - s, T, F]);
+        const probs = m.predict(x);
+        const p = probs.argMax(-1);
+        out.set(p.dataSync(), s);
+        x.dispose(); probs.dispose(); p.dispose();
+      }
+      return out;
+    }
+
+    // ---------- Separate dataset labels: classes look like "MOTHER|fsl105"; the word is the part before "|" ----------
+    function groupInfo(labels) {
+      const names = [], idx = {}, groupOf = [];
+      labels.forEach(l => {
+        const n = l.split("|")[0];
+        if (!(n in idx)) { idx[n] = names.length; names.push(n); }
+        groupOf.push(idx[n]);
+      });
+      return { names, groupOf };
+    }
+    function predictProbs(m, buf, n, C) {
+      const out = new Float32Array(n * C);
+      for (let s = 0; s < n; s += 128) {
+        const e = Math.min(n, s + 128);
+        const x = tf.tensor3d(buf.subarray(s * T * F, e * T * F), [e - s, T, F]);
+        const probs = m.predict(x);
+        out.set(probs.dataSync(), s * C);
+        x.dispose(); probs.dispose();
+      }
+      return out;
+    }
+    // add the probabilities of all classes that belong to the same word, then pick the best word
+    function predictWords(probs, n, C, grp) {
+      const out = new Int32Array(n), G = grp.names.length, sums = new Float32Array(G);
+      for (let i = 0; i < n; i++) {
+        sums.fill(0);
+        for (let c = 0; c < C; c++) sums[grp.groupOf[c]] += probs[i * C + c];
+        let b = 0;
+        for (let g = 1; g < G; g++) if (sums[g] > sums[b]) b = g;
+        out[i] = b;
+      }
+      return out;
+    }
+    // </core>
+
+    const logEl = document.getElementById("log");
+    const infoEl = document.getElementById("info");
+    const trainBtn = document.getElementById("train");
+    const backupBtn = document.getElementById("backup");
+    let meta = null, data = null, model = null;
+
+    function log(t) { logEl.textContent += "\n" + t; logEl.scrollTop = logEl.scrollHeight; }
+
+    function setData(metaObj, buf) {
+      const arr = new Float32Array(buf);
+      if (metaObj.T !== T || metaObj.F !== F) {
+        infoEl.textContent = "meta.json says " + metaObj.T + " x " + metaObj.F + " but this page expects " + T + " x " + F + ".";
+        return;
+      }
+      if (arr.length !== metaObj.count * T * F) {
+        infoEl.textContent = "sequences.f32 has the wrong size for meta.json. Pick the two matching files.";
+        return;
+      }
+      baseMeta = metaObj; baseData = arr;
+      rebuild();
+    }
+
+    // Combine the dataset with my own recordings (if any)
+    let baseMeta = null, baseData = null, mine = null;
+    function normLabel(t) { return t.replace(/[_-]/g, " ").toUpperCase().split(/\s+/).filter(Boolean).join(" "); }
+    function rebuild() {
+      if (!baseMeta) return;
+      const L = T * F;
+      const sep = document.getElementById("sep").checked;
+      const labels = [], index = {};
+      const cls = (name, src) => {
+        const k = sep ? name + "|" + src : name;
+        if (!(k in index)) { index[k] = labels.length; labels.push(k); }
+        return index[k];
+      };
+      const items = baseMeta.items.map(it => Object.assign({}, it, { label: cls(baseMeta.labels[it.label], it.source) }));
+      let arr = baseData;
+      if (mine && mine.items.length) {
+        arr = new Float32Array(baseData.length + mine.items.length * L);
+        arr.set(baseData, 0);
+        mine.items.forEach((it, k) => {
+          arr.set(it.f, baseData.length + k * L);
+          items.push({ label: cls(normLabel(it.label), "mine"), source: "mine", split: "", category: "", file: "mine" });
+        });
+      }
+      // Leave out the downloaded number-word clips (numbers will be still signs instead)
+      {
+        const NUM = /^(ZERO|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)(\||$)/i;
+        const keep = items.map((it, i) => i).filter(i => (items[i].source === "mine" || !NUM.test(labels[items[i].label]))
+          && !JSON.parse(localStorage.getItem("fsl-removed") || "{}")["move:" + labels[items[i].label].split("|")[0]]);
+        const out = new Float32Array(keep.length * L), names = [], at = {};
+        const kept = keep.map((i, n) => {
+          out.set(arr.subarray(i * L, (i + 1) * L), n * L);
+          const name = labels[items[i].label];
+          if (!(name in at)) { at[name] = names.length; names.push(name); }
+          return Object.assign({}, items[i], { label: at[name] });
+        });
+        arr = out;
+        items.length = 0; items.push(...kept);
+        labels.length = 0; labels.push(...names);
+      }
+      meta = { T, F, count: items.length, labels, items };
+      data = arr;
+      const bySrc = {};
+      items.forEach(it => { bySrc[it.source] = (bySrc[it.source] || 0) + 1; });
+      infoEl.textContent = items.length + " sequences, " + groupInfo(labels).names.length + " different signs (" + labels.length + " classes). " +
+        Object.entries(bySrc).map(([k, v]) => k + ": " + v).join(", ");
+      trainBtn.disabled = false;
+    }
+    document.getElementById("fmine").addEventListener("change", async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        const j = JSON.parse(await f.text());
+        if (j.T !== T || j.F !== F) throw new Error("wrong sequence size");
+        mine = { items: j.items.filter(it => Array.isArray(it.f) && it.f.length === T * F) };
+        rebuild();
+        if (!baseMeta) infoEl.textContent = mine.items.length + " of your recordings are ready. Now load the dataset.";
+      } catch (err) {
+        infoEl.textContent = "Could not read that file: " + err.message;
+      }
+    });
+
+    document.getElementById("load").addEventListener("click", async () => {
+      try {
+        infoEl.textContent = "Loading (about 50 MB) ...";
+        const m = await (await fetch("data/seq_body/meta.json")).json();
+        const buf = await (await fetch("data/seq_body/sequences.f32")).arrayBuffer();
+        setData(m, buf);
+      } catch (e) {
+        infoEl.textContent = "Could not load from data/seq_body (" + e.message + "). Use the file pickers instead.";
+      }
+    });
+
+    let pickedMeta = null, pickedBuf = null;
+    document.getElementById("fmeta").addEventListener("change", async (e) => {
+      if (e.target.files[0]) pickedMeta = JSON.parse(await e.target.files[0].text());
+      if (pickedMeta && pickedBuf) setData(pickedMeta, pickedBuf);
+    });
+    document.getElementById("fseq").addEventListener("change", async (e) => {
+      if (e.target.files[0]) pickedBuf = await e.target.files[0].arrayBuffer();
+      if (pickedMeta && pickedBuf) setData(pickedMeta, pickedBuf);
+    });
+
+    trainBtn.addEventListener("click", async () => {
+      trainBtn.disabled = true;
+      if (document.getElementById("cpu").checked) await tf.setBackend("cpu");
+      await tf.ready();
+      logEl.textContent = "Backend: " + tf.getBackend();
+      const epochs = parseInt(document.getElementById("epochs").value) || 40;
+      const copies = parseInt(document.getElementById("copies").value) || 0;
+      const mirror = document.getElementById("mirror").checked;
+      const C = meta.labels.length, L = T * F;
+
+      const { train, val } = splitIndices(meta);
+      const copiesFor = (i) => meta.items[i].source === "mine" ? Math.max(copies, 1) * 3 : copies;   // my own recordings count 3x
+      const nTrain = train.reduce((n, i) => n + 1 + copiesFor(i), 0);
+      log("Real training clips: " + train.length + " | augmented: " + (nTrain - train.length) +
+          " | validation clips (real only): " + val.length);
+
+      const trainBuf = new Float32Array(nTrain * L), trainY = new Int32Array(nTrain);
+      let p = 0;
+      for (const i of train) {
+        const src = data.subarray(i * L, (i + 1) * L);
+        trainBuf.set(src, p * L); trainY[p++] = meta.items[i].label;
+        const cf = copiesFor(i);
+        for (let c = 0; c < cf; c++) {
+          trainBuf.set(augmentSeq(src, mirror), p * L); trainY[p++] = meta.items[i].label;
+        }
+      }
+      const valBuf = new Float32Array(val.length * L), valY = new Int32Array(val.length);
+      val.forEach((i, k) => { valBuf.set(data.subarray(i * L, (i + 1) * L), k * L); valY[k] = meta.items[i].label; });
+
+      const grp = groupInfo(meta.labels);
+      const valW = Array.from(valY, c => grp.groupOf[c]);
+      log("Classes: " + C + " | different words: " + grp.names.length);
+      // accuracy by WORD (what you see on screen) and strict (also the right dataset class)
+      const accuracyOf = (m) => {
+        const probs = predictProbs(m, valBuf, val.length, C);
+        const pw = predictWords(probs, val.length, C, grp);
+        let ok = 0, strict = 0;
+        for (let k = 0; k < val.length; k++) {
+          if (pw[k] === valW[k]) ok++;
+          let b = 0;
+          for (let c = 1; c < C; c++) if (probs[k * C + c] > probs[k * C + b]) b = c;
+          if (b === valY[k]) strict++;
+        }
+        return { pw, acc: ok / val.length, strict: strict / val.length };
+      };
+
+      model = buildModel(C);
+      log("Training ... the best model is saved automatically whenever it improves.");
+      const t0 = performance.now();
+      let best = -1, bestEp = 0, since = 0, broken = false, lr = 0.001;
+
+      for (let ep = 0; ep < epochs; ep++) {
+        if (ep === 20 || ep === 30) {
+          lr *= 0.5;
+          try { model.optimizer.learningRate = lr; log("  learning rate lowered to " + lr); } catch (e) { /* ignore */ }
+        }
+        const r = await trainEpoch(model, trainBuf, trainY, nTrain, C, 64);
+        const v = accuracyOf(model).acc;
+        if (isBroken(r.loss, r.acc, ep)) {
+          broken = true;
+          log("Epoch " + (ep + 1) + ": training broke (loss " + r.loss + "). Stopping. The best model so far is kept.");
+          break;
+        }
+        log("Epoch " + (ep + 1) + "/" + epochs + "  loss " + r.loss.toFixed(3) +
+            "  acc " + (r.acc * 100).toFixed(1) + "%  val acc " + (v * 100).toFixed(1) +
+            "%  (" + ((performance.now() - t0) / 60000).toFixed(1) + " min)");
+        if (v > best) {
+          best = v; bestEp = ep + 1; since = 0;
+          await model.save("indexeddb://fsl-body-model");
+          localStorage.setItem("fsl-body-labels", JSON.stringify(meta.labels)); localStorage.removeItem("fsl-published");
+          log("   new best, saved");
+        } else if (++since >= 10) {
+          log("No improvement for 10 epochs: stopping early.");
+          break;
+        }
+        await tf.nextFrame();
+      }
+
+      if (bestEp === 0) {
+        log("No usable model was produced. Try again with 'Use CPU' ticked.");
+        trainBtn.disabled = false;
+        return;
+      }
+      if (broken) {
+        try { await tf.setBackend("cpu"); await tf.ready(); log("Switched to CPU to check the best saved model."); } catch (e) { /* ignore */ }
+      }
+
+      const bestModel = await tf.loadLayersModel("indexeddb://fsl-body-model");
+      const { pw, acc, strict } = accuracyOf(bestModel);
+      log("\nBest model: epoch " + bestEp + ", word accuracy " + (acc * 100).toFixed(1) +
+          "%   (strict, right dataset class too: " + (strict * 100).toFixed(1) + "%)");
+      const perClass = {}, perSrc = {};
+      val.forEach((i, k) => {
+        const ok = pw[k] === valW[k];
+        const lab = grp.names[valW[k]], src = meta.items[i].source;
+        (perClass[lab] = perClass[lab] || [0, 0]); perClass[lab][1]++; if (ok) perClass[lab][0]++;
+        (perSrc[src] = perSrc[src] || [0, 0]); perSrc[src][1]++; if (ok) perSrc[src][0]++;
+      });
+      log("\nAccuracy by dataset:");
+      for (const [s2, [c, n]] of Object.entries(perSrc)) log("  " + s2 + ": " + (c / n * 100).toFixed(1) + "%  (" + c + "/" + n + ")");
+      const worst = Object.entries(perClass).filter(([, [, n]]) => n >= 2)
+        .map(([l, [c, n]]) => [l, c / n, c, n]).sort((a, b2) => a[1] - b2[1]).slice(0, 15);
+      log("\n15 weakest words:");
+      worst.forEach(([l, r2, c, n]) => log("  " + l + ": " + (r2 * 100).toFixed(0) + "%  (" + c + "/" + n + ")"));
+      log("\nThe best model is saved in this browser (fsl-body-model).");
+      trainBtn.disabled = false; backupBtn.disabled = false;
+    });
+
+    backupBtn.addEventListener("click", async () => {
+      const m = await tf.loadLayersModel("indexeddb://fsl-body-model");
+      await m.save("downloads://fsl-body-model");
+      const blob = new Blob([JSON.stringify(meta.labels)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "fsl-body-labels.json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+    document.getElementById("sep").addEventListener("change", rebuild);
+    window.__dbg2 = { setData, setMine: (j) => { mine = j; rebuild(); }, getMeta: () => meta, getData: () => data };
+  </script>
+</body>
+</html>

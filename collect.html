@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FSL Translator - Step 2: Collect Data</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #111; color: #eee; }
+  .wrap { position: relative; width: 640px; max-width: 100%; }
+  video, canvas { width: 100%; display: block; transform: scaleX(-1); }
+  canvas { position: absolute; top: 0; left: 0; }
+  .row { margin: 10px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input { padding: 8px; font-size: 16px; width: 90px; }
+  button { padding: 8px 14px; font-size: 16px; cursor: pointer; }
+  #rec.on { background: #c62828; color: #fff; }
+  #status { margin: 8px 0; }
+  table { border-collapse: collapse; margin-top: 12px; }
+  td, th { border: 1px solid #444; padding: 4px 10px; text-align: center; }
+</style>
+</head>
+<body>
+  <h1>Step 2: Collect Data</h1>
+
+  <button id="start">Start camera</button>
+  <div id="status">Click "Start camera".</div>
+  <div id="warn" style="color:#ff5252;font-weight:bold;"></div>
+
+  <div class="row">
+    <label>Sign label: <input id="label" value="A" maxlength="10"></label>
+    <button id="rec">Start recording</button>
+    <button id="download">Download data (JSON)</button>
+    <button id="clear">Clear all</button>
+  </div>
+
+  <div class="wrap">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <table id="counts"></table>
+
+<script type="module">
+  import {
+    HandLandmarker,
+    FilesetResolver,
+    DrawingUtils
+  } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+  const video = document.getElementById("video");
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+  const statusEl = document.getElementById("status");
+  const labelInput = document.getElementById("label");
+  const recBtn = document.getElementById("rec");
+  const countsEl = document.getElementById("counts");
+  const warnEl = document.getElementById("warn");
+  const drawing = new DrawingUtils(ctx);
+
+  const STORAGE_KEY = "fsl-samples";
+  const CAPTURE_EVERY_MS = 100; // about 10 samples per second
+
+  let handLandmarker = null;
+  let lastVideoTime = -1;
+  let recording = false;
+  let lastCapture = 0;
+  let unsaved = 0;
+  let samples = loadSamples(); // [{ label: "A", features: [63 numbers] }, ...]
+
+  // ---------- Saving and loading ----------
+  // Keep 3 decimals: about 3x smaller, and plenty precise for this task
+  function round3(v) {
+    return Math.round(v * 1000) / 1000;
+  }
+
+  function loadSamples() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      // Shrink older samples that were saved with long decimals
+      return raw.map(s => ({ label: s.label, features: s.features.map(round3) }));
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveSamples() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(samples));
+      unsaved = 0;
+      warnEl.textContent = "";
+      return true;
+    } catch (e) {
+      warnEl.textContent =
+        "STORAGE FULL: new samples are NOT being saved. Click 'Download data (JSON)' now.";
+      console.warn("Could not save to localStorage:", e);
+      return false;
+    }
+  }
+
+  // ---------- Normalize the landmarks ----------
+  // 1. Subtract the wrist so position in the frame doesn't matter
+  // 2. Divide by the biggest distance so hand size / camera distance doesn't matter
+  function normalize(landmarks) {
+    const wrist = landmarks[0];
+    const pts = landmarks.map(p => [p.x - wrist.x, p.y - wrist.y, p.z - wrist.z]);
+    let maxDist = 0;
+    for (const p of pts) maxDist = Math.max(maxDist, Math.hypot(p[0], p[1], p[2]));
+    if (maxDist === 0) maxDist = 1;
+    return pts.flat().map(v => v / maxDist); // 21 points x 3 = 63 numbers
+  }
+
+  // ---------- Counts table ----------
+  function renderCounts() {
+    const counts = {};
+    for (const s of samples) counts[s.label] = (counts[s.label] || 0) + 1;
+    const labels = Object.keys(counts).sort();
+    let html = "<tr><th>Sign</th><th>Samples</th></tr>";
+    for (const l of labels) html += `<tr><td>${l}</td><td>${counts[l]}</td></tr>`;
+    html += `<tr><th>Total</th><th>${samples.length}</th></tr>`;
+    countsEl.innerHTML = html;
+  }
+
+  // ---------- Camera + model ----------
+  async function init() {
+    try {
+      statusEl.textContent = "Loading hand model...";
+      const fileset = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+      handLandmarker = await HandLandmarker.createFromOptions(fileset, {
+        baseOptions: {
+          modelAssetPath:
+            "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+          delegate: "GPU"
+        },
+        runningMode: "VIDEO",
+        numHands: 1
+      });
+
+      statusEl.textContent = "Starting camera...";
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 640, height: 480 }
+      });
+      video.srcObject = stream;
+      video.addEventListener("loadeddata", () => {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        statusEl.textContent = "Ready. Type a label, then press Start recording.";
+        loop();
+      });
+    } catch (err) {
+      console.error(err);
+      statusEl.textContent = "Error: " + err.message;
+    }
+  }
+
+  // ---------- Main loop ----------
+  function loop() {
+    if (video.currentTime !== lastVideoTime) {
+      lastVideoTime = video.currentTime;
+      const result = handLandmarker.detectForVideo(video, performance.now());
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (result.landmarks.length > 0) {
+        const landmarks = result.landmarks[0];
+        drawing.drawConnectors(landmarks, HandLandmarker.HAND_CONNECTIONS, {
+          color: "#00ff88", lineWidth: 3
+        });
+        drawing.drawLandmarks(landmarks, { color: "#ff3366", radius: 3 });
+
+        if (recording) {
+          const now = performance.now();
+          if (now - lastCapture >= CAPTURE_EVERY_MS) {
+            lastCapture = now;
+            const label = labelInput.value.trim().toUpperCase();
+            if (label) {
+              samples.push({ label, features: normalize(landmarks).map(round3) });
+              unsaved++;
+              if (unsaved >= 10) saveSamples();
+              renderCounts();
+            }
+          }
+          statusEl.textContent = "Recording '" + labelInput.value.trim().toUpperCase() + "'...";
+        } else {
+          statusEl.textContent = "Hand detected. Not recording.";
+        }
+      } else {
+        statusEl.textContent = recording ? "Recording paused: no hand in view" : "No hand detected";
+      }
+    }
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- Buttons ----------
+  document.getElementById("start").addEventListener("click", init);
+
+  recBtn.addEventListener("click", () => {
+    recording = !recording;
+    recBtn.textContent = recording ? "Stop recording" : "Start recording";
+    recBtn.classList.toggle("on", recording);
+    if (!recording) saveSamples();
+  });
+
+  document.getElementById("download").addEventListener("click", () => {
+    saveSamples();
+    const blob = new Blob([JSON.stringify(samples)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "fsl-samples.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  document.getElementById("clear").addEventListener("click", () => {
+    if (confirm("Delete ALL recorded samples?")) {
+      samples = [];
+      saveSamples();
+      renderCounts();
+    }
+  });
+
+  renderCounts();
+
+  // Re-save older samples in the smaller format, but never overwrite with an empty list
+  if (samples.length > 0) saveSamples();
+
+  // Save whenever the page closes or Live Server reloads it
+  window.addEventListener("beforeunload", () => {
+    if (samples.length > 0) saveSamples();
+  });
+</script>
+</body>
+</html>

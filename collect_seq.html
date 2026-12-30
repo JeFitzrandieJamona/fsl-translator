@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FSL Translator - Record your own signs</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #111; color: #eee; }
+  .wrap { position: relative; width: 640px; max-width: 100%; }
+  video, canvas { width: 100%; display: block; transform: scaleX(-1); }
+  canvas { position: absolute; top: 0; left: 0; }
+  .row { margin: 10px 0; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  button { padding: 8px 14px; font-size: 16px; cursor: pointer; }
+  input[type=text] { padding: 8px; font-size: 16px; width: 200px; }
+  input[type=number] { padding: 8px; font-size: 16px; width: 70px; }
+  #msg { font-size: 36px; font-weight: bold; min-height: 48px; margin: 8px 0; }
+  table { border-collapse: collapse; margin-top: 12px; }
+  td, th { border: 1px solid #444; padding: 4px 10px; text-align: left; }
+  .note { color: #aab; max-width: 640px; }
+</style>
+</head>
+<body>
+  <h1>Record your own signs (moving or still)</h1>
+  <p class="note">One sample = one whole sign, from the hand appearing to the hand leaving. Make the sign the same way each time,
+  then lower your hand out of the picture. Use this for signs like J and Z, and for signs the datasets get wrong.</p>
+
+  <button id="start">Start camera</button>
+  <div id="msg">Click "Start camera".</div>
+
+  <div class="row">
+    <label>Sign name: <input type="text" id="label" placeholder="J  or  HOW ARE YOU"></label>
+    <label>How many: <input type="number" id="count" value="30" min="1" max="200"></label>
+    <button id="go" disabled>Start recording</button>
+    <button id="stop" disabled>Stop</button>
+  </div>
+  <div class="row">
+    <button id="undo">Undo last</button>
+    <button id="download">Download my_sequences.json</button>
+    <button id="clear">Clear all</button>
+  </div>
+
+  <div class="wrap">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+  </div>
+  <table id="counts"></table>
+
+  <script type="module">
+    import { HandLandmarker, FilesetResolver, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+    const T = 30, F = 130;       // must match extract_sequences.py and train_seq.html
+    const MAX_GAP = 10, MIN_RUN = 12, MAX_FRAMES = 150;
+    const $ = (id) => document.getElementById(id);
+    const video = $("video"), canvas = $("canvas"), ctx = canvas.getContext("2d");
+    const drawing = new DrawingUtils(ctx);
+    const msg = (t) => { $("msg").textContent = t; };
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const norm = (t) => t.replace(/[_-]/g, " ").toUpperCase().split(/\s+/).filter(Boolean).join(" ");
+
+    // ---------- saved recordings (IndexedDB: plenty of room) ----------
+    const dbp = new Promise((res, rej) => {
+      const r = indexedDB.open("fsl-own", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("seq", { autoIncrement: true });
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    const store = (mode) => dbp.then(db => db.transaction("seq", mode).objectStore("seq"));
+    const wrap = (req) => new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+    const dbAdd = async (rec) => wrap((await store("readwrite")).add(rec));
+    const dbDelete = async (key) => wrap((await store("readwrite")).delete(key));
+    const dbClear = async () => wrap((await store("readwrite")).clear());
+    async function dbAll() {
+      const st = await store("readonly");
+      const keys = await wrap(st.getAllKeys()), vals = await wrap(st.getAll());
+      return keys.map((k, i) => ({ key: k, label: vals[i].label, f: vals[i].f }));
+    }
+    async function refresh() {
+      const all = await dbAll(), c = {};
+      all.forEach(r => { c[r.label] = (c[r.label] || 0) + 1; });
+      let h = "<tr><th>Sign</th><th>Recordings</th></tr>";
+      Object.keys(c).sort().forEach(l => { h += `<tr><td>${l}</td><td>${c[l]}</td></tr>`; });
+      $("counts").innerHTML = h + `<tr><th>Total</th><th>${all.length}</th></tr>`;
+    }
+
+    // ---------- features: same maths as extract_sequences.py ----------
+    function handVec(lm) {
+      const w = lm[0];
+      const p = lm.map(q => [q.x - w.x, q.y - w.y, q.z - w.z]);
+      let max = 0;
+      for (const a of p) max = Math.max(max, Math.hypot(a[0], a[1], a[2]));
+      if (!max) max = 1;
+      return p.flat().map(x => x / max);
+    }
+    function frameVec(res) {
+      const v = new Float32Array(F), used = [false, false];
+      const hs = res.handednesses || res.handedness || [];
+      res.landmarks.forEach((lm, i) => {
+        let slot = (hs[i] && hs[i][0] && hs[i][0].categoryName === "Left") ? 0 : 1;
+        if (used[slot]) { slot = 1 - slot; if (used[slot]) return; }
+        used[slot] = true;
+        v.set(handVec(lm), slot * 63);
+        v[126 + slot * 2] = lm[0].x;
+        v[127 + slot * 2] = lm[0].y;
+      });
+      return { v, has: used[0] || used[1] };
+    }
+    function toSequence(frames, has) {
+      let a = 0, b = frames.length - 1;
+      while (a <= b && !has[a]) a++;
+      while (b >= a && !has[b]) b--;
+      if (b - a + 1 < MIN_RUN) return null;
+      const seg = frames.slice(a, b + 1), x = new Float32Array(T * F);
+      for (let i = 0; i < T; i++) x.set(seg[Math.round(i * (seg.length - 1) / (T - 1))], i * F);
+      return x;
+    }
+
+    // ---------- recording one sign ----------
+    let rec = null;   // { frames, has, started, gap, resolve, waited }
+    function recordOne() {
+      return new Promise((resolve) => {
+        rec = { frames: [], has: [], started: false, gap: 0, resolve, t0: performance.now() };
+      });
+    }
+    function finishRec(timedOut) {
+      const r = rec; rec = null;
+      r.resolve(timedOut ? null : toSequence(r.frames, r.has));
+    }
+    function onFrame(res) {
+      if (!rec) return;
+      const { v, has } = frameVec(res);
+      if (has) { rec.started = true; rec.gap = 0; rec.frames.push(v); rec.has.push(true); }
+      else if (rec.started) {
+        rec.gap++;
+        if (rec.gap > MAX_GAP) { finishRec(false); return; }
+        rec.frames.push(v); rec.has.push(false);
+      } else if (performance.now() - rec.t0 > 8000) { finishRec(true); return; }
+      if (rec && rec.frames.length >= MAX_FRAMES) finishRec(false);
+    }
+
+    let running = false;
+    async function session() {
+      const label = norm($("label").value);
+      if (!label) { msg("Type the sign name first."); return; }
+      const target = parseInt($("count").value) || 30;
+      running = true; $("go").disabled = true; $("stop").disabled = false;
+      let done = 0;
+      while (running && done < target) {
+        for (let c = 2; c >= 1 && running; c--) { msg("Get ready ... " + c); await sleep(700); }
+        if (!running) break;
+        msg("SIGN NOW  (" + (done + 1) + " of " + target + ")");
+        const seq = await recordOne();
+        if (!running) break;
+        if (seq) {
+          await dbAdd({ label, f: seq });
+          done++;
+          msg("Saved " + done + " of " + target);
+          await refresh();
+        } else msg("No hand seen. Try again.");
+        await sleep(900);
+      }
+      msg(done >= target ? "Done: " + done + " recordings of " + label : "Stopped. Saved " + done + " of " + target);
+      running = false; $("go").disabled = false; $("stop").disabled = true;
+    }
+    $("go").onclick = session;
+    $("stop").onclick = () => { running = false; if (rec) finishRec(true); };
+
+    $("undo").onclick = async () => { const all = await dbAll(); if (all.length) await dbDelete(all[all.length - 1].key); await refresh(); };
+    $("clear").onclick = async () => { if (confirm("Delete ALL your recordings?")) { await dbClear(); await refresh(); } };
+    $("download").onclick = async () => {
+      const all = await dbAll();
+      const out = { T, F, items: all.map(r => ({ label: r.label, f: Array.from(r.f, v => Math.round(v * 1000) / 1000) })) };
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" }));
+      a.download = "my_sequences.json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+
+    // ---------- camera ----------
+    let landmarker = null, lastVideoTime = -1;
+    async function init() {
+      try {
+        msg("Loading ...");
+        const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+        landmarker = await HandLandmarker.createFromOptions(fileset, {
+          baseOptions: {
+            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+            delegate: "GPU"
+          },
+          runningMode: "VIDEO",
+          numHands: 2,
+          minHandDetectionConfidence: 0.4,
+          minHandPresenceConfidence: 0.4,
+          minTrackingConfidence: 0.4
+        });
+        video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+        video.addEventListener("loadeddata", () => {
+          canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+          msg("Ready. Type a sign name, then press Start recording.");
+          $("go").disabled = false;
+          loop();
+        });
+      } catch (e) { console.error(e); msg("Error: " + e.message); }
+    }
+    function loop() {
+      if (video.currentTime !== lastVideoTime) {
+        lastVideoTime = video.currentTime;
+        const res = landmarker.detectForVideo(video, performance.now());
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (const lm of res.landmarks) {
+          drawing.drawConnectors(lm, HandLandmarker.HAND_CONNECTIONS, { color: "#00ff88", lineWidth: 3 });
+          drawing.drawLandmarks(lm, { color: "#ff3366", radius: 3 });
+        }
+        onFrame(res);
+      }
+      requestAnimationFrame(loop);
+    }
+    $("start").onclick = init;
+    refresh();
+  </script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+fsl-backup-*.json
+my_sequences*.json
+fsl-samples*.json
+*.csv
+*.mp4
+*.mov
+*.avi
+data/seq/cache/
+data/seq_body/
+/models/
+__pycache__/
+*.zip

@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FSL Translator - Step 3: Train</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #111; color: #eee; }
+  .row { margin: 10px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button { padding: 8px 14px; font-size: 16px; cursor: pointer; }
+  pre { background: #1c1c1c; padding: 12px; max-width: 700px; max-height: 420px; overflow: auto; white-space: pre-wrap; }
+  #info { margin: 8px 0; }
+</style>
+</head>
+<body>
+  <h1>Step 3: Train the Classifier</h1>
+
+  <div class="row">
+    <button id="loadStorage">Load samples from browser storage</button>
+    <label>or load a file: <input type="file" id="file" accept=".json"></label>
+  </div>
+
+  <div id="info">No samples loaded yet.</div>
+
+  <div class="row">
+    <label><input type="checkbox" id="augment" checked> Augment training data</label>
+    <label>Copies per sample: <input type="number" id="copies" value="3" min="1" max="10" style="width:60px"></label>
+    <label><input type="checkbox" id="mirror" checked> Include mirrored (other-hand) copies</label>
+  </div>
+
+  <div class="row">
+    <button id="train" disabled>Train model</button>
+    <button id="downloadModel" disabled>Download model backup</button>
+  </div>
+
+  <div class="row">
+    <label>Restore from backup (select fsl-model.json, fsl-model.weights.bin and fsl-labels.json together):
+      <input type="file" id="restoreFiles" multiple accept=".json,.bin">
+    </label>
+    <button id="restore">Restore model</button>
+  </div>
+
+  <pre id="log">Training log will appear here.</pre>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script>
+    const infoEl = document.getElementById("info");
+    const logEl = document.getElementById("log");
+    const trainBtn = document.getElementById("train");
+    const dlBtn = document.getElementById("downloadModel");
+
+    let samples = [];
+    let model = null;
+    let labels = [];
+
+    function log(text) {
+      logEl.textContent += "\n" + text;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    // ---------- Loading data ----------
+    function showInfo() {
+      const counts = {};
+      for (const s of samples) counts[s.label] = (counts[s.label] || 0) + 1;
+      const parts = Object.keys(counts).sort().map(l => l + ": " + counts[l]);
+      infoEl.textContent = samples.length + " samples loaded. " + parts.join(", ");
+      trainBtn.disabled = samples.length === 0;
+    }
+
+    document.getElementById("loadStorage").addEventListener("click", () => {
+      try {
+        samples = JSON.parse(localStorage.getItem("fsl-samples")) || [];
+      } catch (e) {
+        samples = [];
+      }
+      showInfo();
+      if (samples.length === 0) {
+        infoEl.textContent = "Nothing found. Open this page at the SAME address you used for collect.html, or load the JSON file instead.";
+      }
+    });
+
+    document.getElementById("file").addEventListener("change", async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        samples = JSON.parse(await f.text());
+        showInfo();
+      } catch (err) {
+        infoEl.textContent = "Could not read that file: " + err.message;
+      }
+    });
+
+    // ---------- Helpers ----------
+    function shuffle(arr) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    // ---------- Augmentation ----------
+    // Makes slightly changed copies of real samples: small turn, small stretch,
+    // tiny noise, and optional mirror (other hand). Used for TRAINING only.
+    function gauss() {
+      let u = 0, v = 0;
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    }
+
+    function renorm(f) {
+      let maxDist = 0;
+      for (let i = 0; i < 63; i += 3) maxDist = Math.max(maxDist, Math.hypot(f[i], f[i + 1], f[i + 2]));
+      if (maxDist === 0) maxDist = 1;
+      return f.map(v => v / maxDist);
+    }
+
+    function augmentOne(f, mirror) {
+      const angle = (Math.random() * 2 - 1) * 15 * Math.PI / 180; // turn up to 15 degrees
+      const sx = 0.9 + Math.random() * 0.2;                       // stretch 0.9 to 1.1
+      const sy = 0.9 + Math.random() * 0.2;
+      const flip = mirror && Math.random() < 0.5 ? -1 : 1;        // mirror half the copies
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      const out = new Array(63);
+      for (let i = 0; i < 63; i += 3) {
+        const x = f[i] * flip, y = f[i + 1], z = f[i + 2];
+        out[i] = (x * cos - y * sin) * sx + gauss() * 0.01;
+        out[i + 1] = (x * sin + y * cos) * sy + gauss() * 0.01;
+        out[i + 2] = z + gauss() * 0.01;
+      }
+      return renorm(out);
+    }
+
+    function augmentSet(base, copies, mirror) {
+      const extra = [];
+      for (const s of base) {
+        for (let c = 0; c < copies; c++) {
+          extra.push({ label: s.label, features: augmentOne(s.features, mirror) });
+        }
+      }
+      return extra;
+    }
+
+    // ---------- Training ----------
+    trainBtn.addEventListener("click", async () => {
+      const removed = JSON.parse(localStorage.getItem("fsl-removed") || "{}"); // signs switched off in Team > My signs
+      samples = samples.filter(s => !removed["still:" + s.label]);
+      labels = [...new Set(samples.map(s => s.label))].sort();
+      if (labels.length < 2 || samples.length < 40) {
+        log("Need at least 2 signs and about 40 samples to train.");
+        return;
+      }
+      trainBtn.disabled = true;
+      logEl.textContent = "Signs: " + labels.join(", ");
+
+      const idx = Object.fromEntries(labels.map((l, i) => [l, i]));
+      const data = shuffle(samples.slice());
+      const split = Math.floor(data.length * 0.8);
+      const baseTrain = data.slice(0, split);
+      const valSet = data.slice(split); // stays real: never augmented
+
+      let trainSet = baseTrain;
+      if (document.getElementById("augment").checked) {
+        const copies = Math.max(1, Math.min(10, parseInt(document.getElementById("copies").value) || 3));
+        const mirror = document.getElementById("mirror").checked;
+        trainSet = baseTrain.concat(augmentSet(baseTrain, copies, mirror));
+      }
+
+      const toX = d => tf.tensor2d(d.map(s => s.features));
+      const toY = d => tf.oneHot(tf.tensor1d(d.map(s => idx[s.label]), "int32"), labels.length);
+
+      const xTrain = toX(trainSet), yTrain = toY(trainSet);
+      const xVal = toX(valSet), yVal = toY(valSet);
+
+      model = tf.sequential();
+      model.add(tf.layers.dense({ inputShape: [63], units: 128, activation: "relu" }));
+      model.add(tf.layers.dropout({ rate: 0.2 }));
+      model.add(tf.layers.dense({ units: 64, activation: "relu" }));
+      model.add(tf.layers.dense({ units: labels.length, activation: "softmax" }));
+      model.compile({
+        optimizer: tf.train.adam(0.001),
+        loss: "categoricalCrossentropy",
+        metrics: ["accuracy"]
+      });
+
+      log("Training on " + trainSet.length + " samples (" + baseTrain.length + " real + " +
+        (trainSet.length - baseTrain.length) + " augmented), checking on " +
+        valSet.length + " real samples...");
+
+      await model.fit(xTrain, yTrain, {
+        epochs: 40,
+        batchSize: 32,
+        shuffle: true,
+        validationData: [xVal, yVal],
+        callbacks: {
+          onEpochEnd: (epoch, logs) => {
+            const acc = logs.acc ?? logs.accuracy;
+            const vacc = logs.val_acc ?? logs.val_accuracy;
+            log(
+              "Epoch " + (epoch + 1) +
+              "  loss " + logs.loss.toFixed(3) +
+              "  acc " + (acc * 100).toFixed(1) + "%" +
+              "  val acc " + (vacc * 100).toFixed(1) + "%"
+            );
+          }
+        }
+      });
+
+      // Accuracy per sign on the held-out samples
+      const preds = model.predict(xVal).argMax(-1).dataSync();
+      const correct = {}, total = {};
+      valSet.forEach((s, i) => {
+        total[s.label] = (total[s.label] || 0) + 1;
+        if (preds[i] === idx[s.label]) correct[s.label] = (correct[s.label] || 0) + 1;
+      });
+      log("\nAccuracy per sign:");
+      for (const l of labels) {
+        const c = correct[l] || 0, t = total[l] || 0;
+        log("  " + l + ": " + (t ? ((c / t) * 100).toFixed(0) : "n/a") + "%  (" + c + "/" + t + ")");
+      }
+
+      // Save the model in the browser, plus the label order
+      await model.save("indexeddb://fsl-model");
+      localStorage.setItem("fsl-labels", JSON.stringify(labels)); localStorage.removeItem("fsl-published");
+      log("\nModel saved in this browser.");
+
+      xTrain.dispose(); yTrain.dispose(); xVal.dispose(); yVal.dispose();
+      trainBtn.disabled = false;
+      dlBtn.disabled = false;
+    });
+
+    // ---------- Restore from backup ----------
+    document.getElementById("restore").addEventListener("click", async () => {
+      const files = Array.from(document.getElementById("restoreFiles").files);
+      const modelJson = files.find(f => f.name.endsWith(".json") && f.name.includes("model"));
+      const weights = files.find(f => f.name.endsWith(".bin"));
+      const labelsFile = files.find(f => f.name.includes("labels"));
+
+      if (!modelJson || !weights || !labelsFile) {
+        log("Please select all three files: fsl-model.json, fsl-model.weights.bin and fsl-labels.json.");
+        return;
+      }
+
+      try {
+        model = await tf.loadLayersModel(tf.io.browserFiles([modelJson, weights]));
+        labels = JSON.parse(await labelsFile.text());
+        await model.save("indexeddb://fsl-model");
+        localStorage.setItem("fsl-labels", JSON.stringify(labels)); localStorage.removeItem("fsl-published");
+        dlBtn.disabled = false;
+        log("Model restored and saved in this browser. Signs: " + labels.join(", "));
+      } catch (err) {
+        log("Restore failed: " + err.message);
+      }
+    });
+
+    // ---------- Backup download ----------
+    dlBtn.addEventListener("click", async () => {
+      if (!model) return;
+      await model.save("downloads://fsl-model");
+      const blob = new Blob([JSON.stringify(labels)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "fsl-labels.json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+  </script>
+</body>
+</html>

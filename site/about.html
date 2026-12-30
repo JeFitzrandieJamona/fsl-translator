@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>About | FSL Translator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body data-page="about">
+<a class="skip" href="#main">Skip to content</a>
+<div id="shell-top"></div>
+<main id="main">
+<div class="wrap">
+  <div class="pagehead"><h1>About the project</h1><p>A camera-based Filipino Sign Language recognition system for real-time text, built as a student research project.</p></div>
+  <section><h2>What it is</h2>
+    <p class="muted" style="max-width:68ch">FSL Translator watches your hands through a webcam and shows the sign it recognizes as text. It can read the text aloud. Everything runs in the browser, so there is nothing to install and no account to make.</p>
+    <p class="muted">Researchers: ???. School: Leganes National High School.</p></section>
+  <section><h2>How it works</h2><ol class="steps"><li><h3>Camera</h3><p class="muted">The webcam shows the browser your hands.</p></li><li><h3>Hand points</h3><p class="muted">21 points are found on each hand in every frame.</p></li><li><h3>Matching</h3><p class="muted">A small neural network compares shape and movement with learned signs.</p></li><li><h3>Text and voice</h3><p class="muted">A recognized sign is added to your text and can be read aloud.</p></li></ol></section>
+<section><h2>What it can and cannot do</h2>
+    <div class="grid2">
+      <div class="card"><h3>Can do</h3><p class="muted" style="margin-top:8px">Recognize selected letters, words and phrases. Work with one or two hands. Run on an ordinary laptop webcam.</p></div>
+      <div class="card"><h3>Cannot do</h3><p class="muted" style="margin-top:8px">Translate full conversation, grammar or facial expression. Work equally well for every signer, light and camera. Replace an FSL interpreter.</p></div>
+    </div></section>
+  <section><h2>Privacy</h2>
+    <p class="muted" style="max-width:68ch">Camera video is processed on your device and never uploaded or saved. Speech to text is different: your browser may send microphone audio online. The system works from numbers that describe hand points, not from pictures of a person. People who take part in testing give consent first.</p></section>
+  <section><h2>Data and credit</h2>
+    <p class="muted" style="max-width:68ch">The word model learns from two public datasets under the CC BY 4.0 license, plus recordings made by the team.</p>
+    <ul class="muted"><li>FSL-105, De La Salle University (DOI 10.17632/48y2y99mb9.2)</li>
+    <li>Transactional Filipino Sign Language Dataset, Mapua University (DOI 10.17632/jdyrr7cm4z.1)</li></ul>
+    <p class="muted">References: [Add references]</p></section>
+</div>
+</main>
+<div id="shell-foot"></div>
+<script src="js/shell.js"></script>
+</body>
+</html>

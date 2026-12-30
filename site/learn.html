@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Learn | FSL Translator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body data-page="learn">
+<a class="skip" href="#main">Skip to content</a>
+<div id="shell-top"></div>
+<main id="main">
+<div class="wrap">
+  <div class="pagehead"><h1>Sign library</h1><p>Every sign the translator can recognize today. Pick one to see what it is based on.</p></div>
+  <div class="tools">
+    <label class="muted">Search <input type="text" id="q" placeholder="Type a sign" aria-label="Search signs"></label>
+    <span role="group" aria-label="Type"><button class="chipbtn" data-t="all" aria-pressed="true">All</button> <button class="chipbtn" data-t="letter" aria-pressed="false">Letters</button> <button class="chipbtn" type="button" data-t="number" aria-pressed="false">Numbers</button><button class="chipbtn" data-t="word" aria-pressed="false">Words</button> <button class="chipbtn" data-t="phrase" aria-pressed="false">Phrases</button></span>
+    <label class="muted">Topic <select id="cat" aria-label="Topic"><option value="">All topics</option></select></label>
+    <span class="muted" id="count" role="status"></span>
+  </div>
+  <div class="signs" id="signs"></div>
+  <p class="muted" id="warn" hidden>The word list could not be loaded. Open this page with Live Server from the fsl-translator folder, and run extract_sequences.py first.</p>
+  <dialog id="dlg"><h2 id="dT"></h2><p id="dB" class="muted"></p><p><span class="tag on" id="dTy"></span> <span class="tag" id="dC"></span></p>
+    <div class="row"><a class="btn small" href="translator.html">Try it in the translator</a><button class="btn ghost small" id="dX">Close</button></div></dialog>
+</div>
+</main>
+<div id="shell-foot"></div>
+<script src="js/shell.js"></script>
+<script>
+(function(){
+  var all=[], type="all", $=function(i){return document.getElementById(i)};
+  var tip={number:"A number shown with the hand. Set Mode to Numbers in the translator.",letter:"A still hand shape. Hold it steady for about half a second.",word:"A sign with movement. Make it in one smooth motion, then pause.",phrase:"A sign with movement that stands for a whole phrase. Make it in one smooth motion, then pause."};
+  function show(){
+    var q=$("q").value.trim().toLowerCase(), c=$("cat").value;
+    var num0=/^(ZERO|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)$/i;
+    var list=all.filter(function(s){return (type==="all"||(num0.test(s.name)?"number":s.type)===type)&&(!c||s.category===c)&&(!q||s.name.toLowerCase().indexOf(q)>=0)});
+    var list0=list;
+    $("count").textContent=list.length+" of "+all.length+" signs";
+    $("signs").innerHTML=list.length?"":'<p class="muted">No sign matches. Clear the search or pick another topic.</p>';
+    var num=/^(ZERO|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)$/i, kind=function(s){return num.test(s.name)?"number":s.type};
+    [["letter","Letters"],["number","Numbers"],["word","Words"],["phrase","Phrases"]].forEach(function(g){
+    var part=all.filter(function(s){return kind(s)===g[0]&&list0.indexOf(s)>=0}); if(!part.length) return;
+    var h=document.createElement("h2"); h.className="group"; h.textContent=g[1]+" ("+part.length+")"; $("signs").appendChild(h);
+    part.forEach(function(s){
+      var b=document.createElement("button"); b.className="sign"; b.type="button";
+      b.innerHTML='<span class="ico">'+(s.type==="letter"||s.type==="number"?s.name:s.name.charAt(0))+'</span><span class="nm"></span><span><span class="tag on"></span> <span class="tag"></span></span>';
+      b.querySelector(".nm").textContent=s.type==="number"?"Number "+s.name:s.name.toLowerCase()===s.name?s.name:(s.type==="letter"?"Letter "+s.name:s.name.charAt(0)+s.name.slice(1).toLowerCase());
+      var t=b.querySelectorAll(".tag"); t[0].textContent=s.type; t[1].textContent=s.category;
+      b.onclick=function(){ $("dT").textContent=b.querySelector(".nm").textContent; $("dB").textContent=tip[s.type]+(s.note?" "+s.note:s.clips?" The model learned it from "+s.clips+" recordings.":" The model learned it from our own recordings."); $("dTy").textContent=s.type; $("dC").textContent=s.category; $("dlg").showModal(); };
+      if(s.type!=="letter"&&s.type!=="number") b.querySelector(".ico").remove();
+      $("signs").appendChild(b);
+    });
+    });
+  }
+  FSL.signs().then(function(r){
+    all=r.list; if(!r.ok) $("warn").hidden=false;
+    Array.from(new Set(all.map(function(s){return s.category}))).sort().forEach(function(c){var o=document.createElement("option");o.value=o.textContent=c;$("cat").appendChild(o);});
+    show();
+  });
+  $("q").oninput=show; $("cat").onchange=show; $("dX").onclick=function(){$("dlg").close()};
+  document.querySelectorAll(".chipbtn").forEach(function(b){b.onclick=function(){type=b.dataset.t;document.querySelectorAll(".chipbtn").forEach(function(x){x.setAttribute("aria-pressed",x===b)});show();};});
+})();
+</script>
+</body>
+</html>

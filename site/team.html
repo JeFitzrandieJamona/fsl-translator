@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Team | FSL Translator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body data-page="team">
+<a class="skip" href="#main">Skip to content</a>
+<div id="shell-top"></div>
+<main id="main">
+<div class="wrap">
+  <div class="pagehead"><h1>Team tools</h1><p>Record signs, train the models and check results.</p></div>
+  <div id="gate" class="card" style="max-width:460px">
+    <h2 style="font-size:22px">Enter the team password</h2>
+    <div class="row"><input type="password" id="pw" aria-label="Team password" autocomplete="off"><button class="btn" id="go">Unlock</button></div>
+    <p id="err" class="muted" role="alert"></p>
+  </div>
+  <div id="tools" hidden>
+    <div class="row"><button class="btn ghost kind on" data-k="move">Moving signs</button><button class="btn ghost kind" data-k="still">Still signs</button></div>
+    <div class="steps3"><button class="card step" data-s="0"><b>1. Record</b><span>Show a sign many times</span></button><button class="card step" data-s="1"><b>2. Train</b><span>Teach the computer, then back up</span></button><button class="card step" data-s="2"><b>3. Test</b><span>Check what it gets right</span></button></div>
+    <div class="card" style="margin:16px 0"><b>Keep your work safe.</b> <span class="muted">Save a backup before you record or train. One file holds both models and your recordings.</span>
+      <div class="row"><button class="btn" id="save">Back up everything</button><button class="btn ghost" id="pub">Make website model file</button><label class="btn ghost">Restore a backup<input type="file" id="load" accept=".json" hidden></label></div><p id="msg" class="muted" role="status"></p></div>
+    <div class="card" id="consent" hidden>
+      <h2>Data Privacy Notice &amp; Consent</h2>
+      <p>Welcome to our Filipino Sign Language (FSL) Recognition study. Before you record and train a sign, please read how your data is handled.</p>
+      <ul>
+        <li><b>Your video stays on this device.</b> The camera reads points on your hands and body. Raw video is not saved or uploaded.</li>
+        <li><b>What is saved here:</b> those point numbers and the sign name, in this browser and in any backup file you download.</li>
+        <li><b>What the research team gets:</b> the trained model (weights), sign names and an anonymous Participant ID. The model may be published on our website. Your recordings are not sent.</li>
+        <li><b>Your rights:</b> taking part is voluntary. You can stop at any time, or ask us to delete your recordings and replace the model by emailing <b class="mail"></b> with your Participant ID.</li>
+      </ul>
+      <fieldset><legend>Select your age group</legend>
+        <label><input type="radio" name="age" value="adult"> I am 18 years old or older</label>
+        <label><input type="radio" name="age" value="minor"> I am under 18 years old</label></fieldset>
+      <div id="adult" hidden><label><input type="checkbox"> I have read and understood the notice above, and I voluntarily consent to participate and share my trained sign model.</label></div>
+      <div id="minor" hidden><label><input type="checkbox"> Student/Minor Assent: I understand that my video stays on this device and I agree to join this study.</label>
+        <label><input type="checkbox"> Parent/Guardian Consent: I am the parent or legal guardian of this minor, I have read the notice above, and I give permission for them to participate.</label></div>
+      <button class="btn" id="agree" type="button" disabled>I agree, continue</button>
+    </div>
+    <p class="muted" id="who" hidden></p>
+    <iframe id="work" title="Team tool" allow="camera"></iframe>
+    <script>
+    (function(){
+      var P={move:["../collect_seq.html","../train_seq.html","translator.html?test=1"],still:["../collect.html","../train.html","translator.html?test=1"]},k="move",s=0;
+      var f=document.getElementById("work"), tools=document.getElementById("tools");
+      function mark(q,a,v){document.querySelectorAll(q).forEach(function(b){b.classList.toggle("on",b.dataset[a]===String(v));});}
+      function go(){mark(".kind","k",k);mark(".step","s",s);var cs=document.getElementById("consent"),need=s===0&&!localStorage.getItem("fsl-consent");
+        cs.hidden=!need;f.hidden=need;if(need)f.removeAttribute("src");else f.src=P[k][s];}
+      document.querySelectorAll(".kind").forEach(function(b){b.onclick=function(){k=b.dataset.k;s=0;go();};});
+      document.querySelectorAll(".step").forEach(function(b){b.onclick=function(){s=+b.dataset.s;go();};});
+      var LOOK="#shell-top,#shell-foot{display:none}html{background:#0A1011}body{margin:0;padding:24px;min-height:100vh;box-sizing:border-box;color:#F1F6F5;font-family:Inter,sans-serif;background:radial-gradient(900px 520px at 88% -8%,rgba(45,226,180,.17),transparent 62%) fixed no-repeat,#0A1011}",
+      SKIN="button{background:#2DE2B4;color:#06251d;border:0;border-radius:12px;padding:12px 20px;font-weight:600;margin:4px}button:disabled{opacity:.4}input,select{background:#152220;color:#F1F6F5;border:1px solid #243234;border-radius:8px;padding:8px}h1{font-size:24px}a{color:#2DE2B4}.row,#info,#log,.note{background:#111A1C;border:1px solid #243234;border-radius:14px;padding:14px;margin:12px 0;white-space:pre-wrap}video,canvas{max-width:100%;border-radius:14px}";
+      f.onload=function(){var d=f.contentDocument;if(!d||!d.body||!f.getAttribute("src"))return;var c=d.createElement("style");
+        c.textContent=s<2?LOOK+SKIN:"#shell-top,#shell-foot{display:none}";d.head.appendChild(c);
+        if(s===0)d.querySelectorAll("button").forEach(function(x){if(/download/i.test(x.textContent))x.textContent="Back up my recordings";});
+        if(s!==1)return;
+        var t=d.getElementById("train");if(!t)return;
+        d.querySelectorAll(".row,.note").forEach(function(r){if(!r.contains(t))r.style.display="none";});
+        d.querySelector("h1").textContent=k==="move"?"Train moving signs":"Train still signs";
+        var p=d.createElement("p");p.textContent="Your recordings load by themselves. Wait until Train now can be pressed, press it, and keep this page open until the log says it is finished.";d.querySelector("h1").after(p);
+        t.textContent="Train now";var bk=d.getElementById("backup")||d.getElementById("downloadModel");if(bk)bk.textContent="Save a copy of the new model";
+        t.addEventListener("click",function(e){if(!f.contentWindow.confirm("Training replaces the saved model. Did you back up first?"))e.stopImmediatePropagation();else localStorage.removeItem("fsl-published");},true);
+        setTimeout(function(){var l=d.getElementById(k==="move"?"load":"loadStorage");if(l)l.click();},500);};
+      new MutationObserver(function(){if(!tools.hidden&&!f.getAttribute("src"))go();}).observe(tools,{attributes:true});
+      if(!tools.hidden)go();
+    })();
+    </script>
+        <details class="card" id="mine" style="margin:16px 0"><summary><b>My signs</b> <span class="muted">see, switch off or delete</span></summary>
+      <p class="muted">Switched-off signs are left out the next time you train. Delete also erases your own recordings of that sign.</p>
+      <div class="signbar"><input id="find" type="search" placeholder="Search a sign" aria-label="Search a sign"><div id="signtabs" role="group" aria-label="Sign type"></div></div>
+      <div id="signlist" aria-live="polite"></div><div id="signfoot"></div></details>
+<section><h2>Change the password</h2>
+      <p class="muted">Type a new password, copy the code, and paste it over HASH near the top of team.html.</p>
+      <div class="row"><input type="text" id="np" aria-label="New password"><button class="btn ghost small" id="mk">Make code</button></div><p id="hs" style="word-break:break-all"></p></section>
+  </div>
+</div>
+</main>
+<div id="shell-foot"></div>
+<script src="js/shell.js"></script>
+<script>
+(function(){
+  var HASH="e2186dbdb1bb4193608605e84f33208765b5693b55edd4f730a719a100eeea6f";   // sha-256 of the password. The starting password is: change-me
+  var $=function(i){return document.getElementById(i)};
+  function sha(t){return crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)).then(function(b){return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,"0")}).join("")})}
+  function open(){$("gate").hidden=true;$("tools").hidden=false;}
+  var mem=false; function ok(v){try{if(v){sessionStorage.setItem("team-ok","1")}return sessionStorage.getItem("team-ok")==="1"}catch(e){if(v)mem=true;return mem}}
+  if(ok()) open();
+  function tryIt(){sha($("pw").value).then(function(h){ if(h===HASH){ok(true);open();} else {$("err").textContent="That password is not right. Try again.";} });}
+  $("go").onclick=tryIt; $("pw").onkeydown=function(e){if(e.key==="Enter")tryIt()};
+  $("mk").onclick=function(){sha($("np").value).then(function(h){$("hs").textContent=h;});};
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var MODELS=[["fsl-model","fsl-labels"],["fsl-seq-model","fsl-seq-labels"]];
+  function ask(q){return new Promise(function(ok,no){q.onsuccess=function(){ok(q.result)};q.onerror=function(){no(q.error)};});}
+  function own(){var q=indexedDB.open("fsl-own",1);q.onupgradeneeded=function(){q.result.createObjectStore("seq",{autoIncrement:true});};return ask(q);}
+  function b64(w){return new Promise(function(ok){var r=new FileReader();r.onload=function(){ok(r.result)};r.readAsDataURL(new Blob([].concat(w)));});}
+  $("pub").onclick=function(){$("save").onclick(true)};
+  $("save").onclick=async function(pub){pub=pub===true;try{
+    var out={models:{},store:{},recordings:[]},have=await tf.io.listModels();
+    for(var p of MODELS){if(!have["indexeddb://"+p[0]])continue;var m=await tf.loadLayersModel("indexeddb://"+p[0]);
+      await m.save(tf.io.withSaveHandler(async function(a){out.models[p[0]]={modelTopology:a.modelTopology,weightSpecs:a.weightSpecs,weights:await b64(a.weightData)};return{modelArtifactsInfo:{dateSaved:new Date(),modelTopologyType:"JSON"}};}));}
+    ["fsl-labels","fsl-seq-labels","fsl-samples","fsl-removed","fsl-gone"].forEach(function(n){var v=localStorage.getItem(n);if(v)out.store[n]=v;});
+    var db=await own(),all=await ask(db.transaction("seq").objectStore("seq").getAll());
+    out.recordings=all.map(function(r){return{label:r.label,f:Array.from(r.f)};});
+    if(pub){delete out.store["fsl-samples"];out.recordings=[];out.made=new Date().toISOString();try{out.participant=JSON.parse(localStorage.getItem("fsl-consent")).id;}catch(e){}}
+    var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:"application/json"}));a.download=pub?"models.json":"fsl-backup-"+new Date().toISOString().slice(0,10)+".json";a.click();
+    $("msg").textContent="Saved: "+Object.keys(out.models).length+" models, "+out.recordings.length+" moving recordings"+(out.store["fsl-samples"]?", still samples":"")+". Check your Downloads folder.";
+  }catch(e){$("msg").textContent="Backup failed: "+e.message;}};
+  $("load").onchange=async function(){var file=this.files[0];this.value="";if(!file||!confirm("Replace what is saved in this browser with this backup?"))return;try{
+    var j=JSON.parse(await file.text());
+    for(var n in j.models){var x=j.models[n],w=await(await fetch(x.weights)).arrayBuffer();var m=await tf.loadLayersModel(tf.io.fromMemory({modelTopology:x.modelTopology,weightSpecs:x.weightSpecs,weightData:w}));await m.save("indexeddb://"+n);}
+    for(var key in j.store)localStorage.setItem(key,j.store[key]);
+    if(j.recordings.length){var db=await own(),st=db.transaction("seq","readwrite").objectStore("seq");st.clear();j.recordings.forEach(function(r){st.add({label:r.label,f:Float32Array.from(r.f)});});}
+    localStorage.removeItem("fsl-published");$("msg").textContent="Backup restored.";
+  }catch(e){$("msg").textContent="Restore failed: "+e.message;}};
+})();
+</script>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  function J(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}}
+  function ask(q){return new Promise(function(ok,no){q.onsuccess=function(){ok(q.result)};q.onerror=function(){no(q.error)};});}
+  function store(){var q=indexedDB.open("fsl-own",1);q.onupgradeneeded=function(){q.result.createObjectStore("seq",{autoIncrement:true});};
+    return ask(q).then(function(db){return db.transaction("seq","readwrite").objectStore("seq");});}
+  function el(t,x){var e=document.createElement(t);if(x)e.textContent=x;return e;}
+  var tab="Letters";
+  async function draw(){
+    var gone=J("fsl-gone",{}),off=J("fsl-removed",{}),all={},num=/^(ZERO|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)$/i;
+    function add(kind,name,n){var k=kind+":"+name;all[k]=all[k]||{kind:kind,name:name,mine:0};all[k].mine+=n;}
+    "ABCDEFGHIKLMNOPQRSTUVWXY".split("").forEach(function(l){add("still",l,0);});
+    try{var meta=await(await fetch("../data/seq/meta.json")).json();meta.labels.forEach(function(l){var n=l.split("|")[0];if(!num.test(n)&&n!=="NONE")add("move",n,0);});}catch(e){}
+    J("fsl-samples",[]).forEach(function(s){add("still",s.label,1);});
+    (await ask((await store()).getAll())).forEach(function(r){add("move",r.label,1);});
+    var q=$("find").value.toUpperCase(),groups={Letters:[],Numbers:[],Words:[],Phrases:[]};
+    Object.values(all).sort(function(a,b){return a.name.localeCompare(b.name,"en",{numeric:true});}).forEach(function(s){
+      if(gone[s.kind+":"+s.name]||s.name.toUpperCase().indexOf(q)<0)return;
+      var g=/^\d+$/.test(s.name)?"Numbers":s.kind==="still"&&s.name.length===1?"Letters":/[ '\u2019]/.test(s.name)?"Phrases":"Words";groups[g].push(s);});
+    var tabs=$("signtabs");tabs.textContent="";
+    Object.keys(groups).forEach(function(g){var t=el("button",g+" "+groups[g].length);t.type="button";t.className="chipbtn";t.setAttribute("aria-pressed",g===tab);
+      t.onclick=function(){tab=g;draw();};tabs.appendChild(t);});
+    var box=$("signlist");box.textContent="";
+    if(!groups[tab].length)box.appendChild(el("p","No signs here."));
+    groups[tab].forEach(function(s){
+      var key=s.kind+":"+s.name,tile=el("div"),head=el("div"),foot=el("div"),lab=el("label"),c=el("input"),state=el("span");
+      tile.className="signtile"+(off[key]?" off":"");head.className="signname";head.appendChild(el("b",s.name));
+      head.appendChild(el("small",(s.kind==="move"?"Moving":"Still")+(s.mine?" \u00b7 "+s.mine+" recordings":"")));
+      c.type="checkbox";c.checked=!off[key];state.textContent=c.checked?"In use":"Off";
+      c.onchange=function(){var o=J("fsl-removed",{});if(c.checked)delete o[key];else o[key]=1;localStorage.setItem("fsl-removed",JSON.stringify(o));
+        state.textContent=c.checked?"In use":"Off";tile.classList.toggle("off",!c.checked);};
+      lab.append(c,state);
+      var d=el("button","Delete");d.type="button";d.className="signdel";d.setAttribute("aria-label","Delete "+s.name);
+      d.onclick=async function(){
+        if(!confirm("Delete "+s.name+"?"+(s.mine?" Your "+s.mine+" recordings of it will be erased for good.":" It will be left out of training and hidden.")))return;
+        var o=J("fsl-removed",{}),g=J("fsl-gone",{});o[key]=1;g[key]=1;
+        localStorage.setItem("fsl-removed",JSON.stringify(o));localStorage.setItem("fsl-gone",JSON.stringify(g));
+        if(s.kind==="still")localStorage.setItem("fsl-samples",JSON.stringify(J("fsl-samples",[]).filter(function(x){return x.label!==s.name;})));
+        else{var st=await store();st.openCursor().onsuccess=function(ev){var u=ev.target.result;if(!u)return;if(u.value.label===s.name)u.delete();u.continue();};}
+        setTimeout(draw,300);};
+      foot.className="signact";foot.append(lab,d);tile.append(head,foot);box.appendChild(tile);});
+    var end=$("signfoot");end.textContent="";var n=Object.keys(gone).length;
+    if(n){var back=el("button","Bring back deleted signs ("+n+")");back.className="btn ghost small";back.type="button";
+      back.onclick=function(){if(!confirm("Bring back "+n+" deleted signs? Erased recordings stay erased."))return;
+        var o=J("fsl-removed",{});Object.keys(gone).forEach(function(k){delete o[k];});
+        localStorage.setItem("fsl-removed",JSON.stringify(o));localStorage.removeItem("fsl-gone");draw();};end.appendChild(back);}
+  }
+  $("mine").addEventListener("toggle",function(){if(this.open)draw();});$("find").oninput=draw;
+})();
+</script>
+<script>
+(function(){
+  var EMAIL="[Research Team Email]"; // put your team email here
+  var $=function(i){return document.getElementById(i)},box=$("consent");
+  box.querySelector(".mail").textContent=EMAIL;
+  function age(){var r=box.querySelector("input[name=age]:checked");return r&&r.value;}
+  function check(){var a=age();$("adult").hidden=a!=="adult";$("minor").hidden=a!=="minor";
+    $("agree").disabled=!a||[].some.call($(a||"adult").querySelectorAll("input"),function(c){return !c.checked;});}
+  box.addEventListener("change",check);
+  function who(){var c=null;try{c=JSON.parse(localStorage.getItem("fsl-consent"))}catch(e){}
+    var w=$("who");w.hidden=!c;w.textContent="";if(!c)return;
+    w.append("Participant ID: "+c.id+" (consent given "+c.date.slice(0,10)+") ");
+    var b=document.createElement("button");b.type="button";b.className="btn ghost small";b.textContent="Different person / withdraw";
+    b.onclick=function(){if(!confirm("Ask for consent again? Write down the Participant ID first if recordings must be deleted later."))return;
+      localStorage.removeItem("fsl-consent");box.querySelectorAll("input").forEach(function(i){i.checked=false;});check();who();document.querySelector('.step[data-s="0"]').click();};
+    w.appendChild(b);}
+  $("agree").onclick=function(){
+    var id="P-"+Array.from(crypto.getRandomValues(new Uint8Array(4)),function(n){return n.toString(16).padStart(2,"0")}).join("").toUpperCase();
+    localStorage.setItem("fsl-consent",JSON.stringify({id:id,age:age(),date:new Date().toISOString(),version:1}));
+    who();document.querySelector('.step[data-s="0"]').click();};
+  who();
+})();
+</script>
+</body>
+</html>

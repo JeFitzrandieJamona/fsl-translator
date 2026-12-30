@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Translator | FSL Translator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body data-page="translator">
+<a class="skip" href="#main">Skip to content</a>
+<div id="shell-top"></div>
+<main id="main">
+<div class="wrap">
+  <h1 style="font-size:24px">Translator</h1>
+  <div class="stage">
+    <div class="card">
+      <div class="cam"><video id="video" autoplay playsinline muted></video><canvas id="canvas"></canvas>
+        <div class="hint" id="hint">Press Start camera. Video stays on this device.</div></div>
+      <div id="pred" aria-live="polite">-</div>
+      <div class="bar" aria-hidden="true"><div id="barfill"></div></div>
+      <div id="wordguess"></div><div id="motion"></div>
+      <div class="row"><button class="btn ghost" id="start">Start camera</button>
+        <label>Mode <select id="combo"><option value="letters,letters">Letters</option><option value="letters,numbers">Numbers</option><option value="words,letters">Words</option><option value="auto,letters">Letters and words (experimental)</option></select></label>
+        <select id="recog" hidden><option value="letters"></option><option value="words"></option><option value="auto"></option></select>
+        <select id="mode" hidden><option value="letters"></option><option value="numbers"></option></select></div>
+      <p id="status" role="status">Click Start camera.</p>
+    </div>
+    <div>
+    <div class="card">
+      <h2 style="font-size:22px;margin:0 0 8px">Translated text</h2>
+      <div id="text" aria-live="polite">(your text appears here)</div>
+      <div class="row"><button class="btn ghost small" id="space">Space</button><button class="btn ghost small" id="back">Backspace</button>
+        <button class="btn ghost small" id="clear">Clear</button><button class="btn ghost small" id="speakT" aria-pressed="false">Speak: off</button><button class="btn ghost small" id="again">Speak again</button><button id="speak" hidden></button></div>
+      <div hidden><input type="checkbox" id="auto"><select id="voice"></select></div>
+    </div>
+    <div class="card" style="margin-top:20px">
+      <h2 style="font-size:22px;margin:0 0 8px">Chat box</h2>
+      <textarea id="heard" class="heard" aria-label="Chat box" placeholder="Speak or type here"></textarea>
+      <div class="row"><button class="btn ghost small" id="stt" aria-pressed="false">Speech to text</button><button class="btn ghost small" id="sttClear">Clear</button></div>
+      <p class="muted" id="sttNote">English only. Your browser may send this audio online to turn it into text.</p>
+    </div>
+    </div>
+  </div>
+
+  <details class="panel" id="evbox" hidden>
+    <summary>Test mode: measure how well it works</summary>
+    <p class="muted">It shows a sign to make, waits for the answer, and logs it. Use a made-up ID such as P01, never a real name.</p>
+    <div class="row"><label>Participant ID <input type="text" id="pid" value="P01" size="6"></label>
+      <label>Trials per sign <input type="number" id="trials" value="10" min="1" max="50" style="width:80px"></label></div>
+    <label style="align-items:flex-start;flex-direction:column">Signs to test, one per line
+      <textarea id="prompts" rows="5" cols="28">B
+L
+THANK YOU</textarea></label>
+    <div class="row">
+      <button class="btn small" id="evStart">Start test</button><button class="btn ghost small" id="evSkip">Skip</button>
+      <button class="btn ghost small" id="evStop">Stop</button><button class="btn ghost small" id="evIdle">Idle test (60 s)</button>
+      <button class="btn ghost small" id="evCsv">Download CSV</button>
+    </div>
+    <div id="evPrompt" aria-live="polite"></div>
+    <pre id="evSummary"></pre>
+  </details>
+</div>
+</main>
+<div id="shell-foot"></div>
+<script src="js/shell.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script type="module" src="js/engine.js"></script>
+<script>document.getElementById("start").addEventListener("click",function(){document.getElementById("hint").hidden=true;});</script>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  $("combo").onchange=function(){var v=this.value.split(",");[["recog",v[0]],["mode",v[1]]].forEach(function(p){$(p[0]).value=p[1];$(p[0]).dispatchEvent(new Event("change"));});};
+  // Speak whole words: wait for a space or a 2 s pause, never letter by letter
+  var talk=false,done=0,timer,txt=$("text");
+  function now(){var x=txt.textContent;return x.trim()==="(your text appears here)"?"":x;}
+  function say(end){var w=now().slice(done,end).trim();done=end;if(!talk||!w)return;var u=new SpeechSynthesisUtterance(w.toLowerCase());u.lang="en-US";speechSynthesis.speak(u);}
+  new MutationObserver(function(){var x=now();clearTimeout(timer);if(x.length<done)done=x.length;
+    var cut=x.lastIndexOf(" ")+1;if(cut>done)say(cut);
+    if(x.length>done)timer=setTimeout(function(){say(now().length);},2000);
+  }).observe(txt,{childList:true,characterData:true,subtree:true});
+  $("again").onclick=function(){var w=now().trim();if(!w)return;speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(w.toLowerCase());u.lang="en-US";done=now().length;clearTimeout(timer);speechSynthesis.speak(u);};
+  $("speakT").onclick=function(){talk=!talk;done=now().length;$("auto").checked=false;this.classList.toggle("on",talk);this.setAttribute("aria-pressed",talk);this.textContent=talk?"Speak: on":"Speak: off";if(!talk)speechSynthesis.cancel();};
+  if(/test=1/.test(location.search)){$("evbox").hidden=false;$("evbox").open=true;}
+  var R=window.SpeechRecognition||window.webkitSpeechRecognition, b=$("stt"), out=$("heard"), saved="", on=false, r;
+  if(!R){b.disabled=true;$("sttNote").textContent="Speech to text does not work in this browser. Use Chrome or Edge.";return;}
+  function show(x){on=x;b.classList.toggle("on",x);b.setAttribute("aria-pressed",x);b.textContent=x?"Listening (tap to stop)":"Speech to text";}
+  var note=$("sttNote"), normal=note.textContent, fatal=false;
+  r=new R(); r.lang="en-US"; r.continuous=true; r.interimResults=true;
+  r.onresult=function(e){var live="";for(var i=e.resultIndex;i<e.results.length;i++){var t=e.results[i][0].transcript;if(e.results[i].isFinal)saved+=t+" ";else live+=t;}out.value=saved+live;};
+  r.onerror=function(e){if(e.error!=="aborted"&&e.error!=="no-speech"){fatal=true;note.textContent="Microphone problem: "+e.error;}};
+  r.onend=function(){show(false);if(!fatal)note.textContent=normal;};
+  b.onclick=function(){if(on){r.stop();return;}fatal=false;note.textContent=normal;saved=out.value?out.value.trim()+" ":"";r.start();show(true);};
+  out.oninput=function(){saved=out.value;if(on)r.stop();};
+  $("sttClear").onclick=function(){saved="";out.value="";if(on)r.abort();};
+})();
+</script>
+<script>
+(function(){var t=document.getElementById("text");function m(){t.classList.toggle("empty",t.textContent.trim()==="(your text appears here)");}new MutationObserver(m).observe(t,{childList:true,characterData:true,subtree:true});m();})();
+</script>
+<script>
+// First visit (for example on GitHub Pages): copy the published models into this browser.
+(async function(){
+  var b=document.getElementById("start"),st=document.getElementById("status");b.disabled=true;
+  try{
+    var res=await fetch("models/models.json",{cache:"no-cache"});if(!res.ok)return;
+    var j=await res.json(),stamp=localStorage.getItem("fsl-published"),have=await tf.io.listModels();
+    // never replace models trained in this browser
+    if(stamp===j.made||(!stamp&&(have["indexeddb://fsl-model"]||have["indexeddb://fsl-seq-model"])))return;
+    st.textContent="Loading signs...";
+    for(var n in j.models){var x=j.models[n],w=await(await fetch(x.weights)).arrayBuffer();
+      var m=await tf.loadLayersModel(tf.io.fromMemory({modelTopology:x.modelTopology,weightSpecs:x.weightSpecs,weightData:w}));await m.save("indexeddb://"+n);}
+    for(var k in j.store)localStorage.setItem(k,j.store[k]);
+    localStorage.setItem("fsl-published",j.made);st.textContent="Click Start camera.";
+  }catch(e){st.textContent="Could not load the signs: "+e.message;}
+  finally{b.disabled=false;}
+})();
+</script>
+</body>
+</html>

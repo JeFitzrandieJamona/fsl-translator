@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home | FSL Translator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body data-page="home">
+<a class="skip" href="#main">Skip to content</a>
+<div id="shell-top"></div>
+<main id="main">
+<div class="wrap">
+  <section class="hero">
+    <div>
+      <span class="badge">FSL signs · Runs in your browser</span>
+      <h1>Sign to the camera. Read it as text.</h1>
+      <p class="lead">A Filipino Sign Language recognizer that runs in your browser. It needs a webcam and nothing else: no gloves, no uploads.</p>
+      <div class="row"><a class="btn" href="translator.html">Open the translator</a><a class="btn ghost" href="learn.html">See supported signs</a></div>
+    </div>
+    <div class="demo" aria-label="Animated example: a hand is tracked and the letters HELLO appear">
+      <div class="scr">
+        <svg class="sk" viewBox="0 0 300 225" role="img" aria-hidden="true"><g transform="translate(0,-40)">
+          <path pathLength="1" d="M150 255L112 225L92 198L78 172L68 150M150 255L125 190L120 150L117 120L115 95M150 255L150 182L150 138L151 105L152 75M150 255L174 188L178 148L180 118L182 92M150 255L195 200L204 168L209 145L213 124M125 190L150 182L174 188L195 200"/>
+          <g class="dots" id="dots"></g></g></svg>
+        <span class="sig">HELLO  97%</span>
+      </div>
+      <div class="out" aria-live="off"><span class="typed">HELLO</span></div>
+    </div>
+  </section>
+
+  <section><div class="facts"><div class="card"><h3>Live recognition</h3><p class="muted">Show a sign to the webcam and see what it recognizes, with its confidence.</p></div><div class="card"><h3>Text and speech</h3><p class="muted">Build text from signs, hear it read aloud, and see spoken replies as text.</p></div><div class="card"><h3>Learn the signs</h3><p class="muted">Browse the signs the system supports before you try them.</p></div></div></section>
+  <section><div class="card" style="text-align:center"><h3>Good to know</h3><p class="muted">The system recognizes selected FSL signs only. It does not translate full FSL conversations.</p></div></section>
+</div>
+</main>
+<div id="shell-foot"></div>
+<script src="js/shell.js"></script>
+<script>
+(function(){
+  var pts="150,255 112,225 92,198 78,172 68,150 125,190 120,150 117,120 115,95 150,182 150,138 151,105 152,75 174,188 178,148 180,118 182,92 195,200 204,168 209,145 213,124".split(" ");
+  document.getElementById("dots").innerHTML=pts.map(function(p){var a=p.split(",");return '<circle cx="'+a[0]+'" cy="'+a[1]+'" r="4.5"/>';}).join("");
+})();
+</script>
+</body>
+</html>
