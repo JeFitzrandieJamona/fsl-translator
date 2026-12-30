@@ -1,7 +1,6 @@
-/* Shared online model (Supabase). Fill in these three lines. Empty URL = site works as before. */
-const SUPABASE_URL = "";   // like https://abcd1234.supabase.co
-const SUPABASE_KEY = "";   // "anon" or "publishable" key ONLY. Never the service_role or secret key.
-const TEAM_EMAIL = "[Research Team Email]";
+const SUPABASE_URL = "https://xzdzthubqhlumznnfzhk.supabase.co";   // like https://abcd1234.supabase.co
+const SUPABASE_KEY = "sb_publishable_pf24F5SlQbsK8DfX7q8skQ_ffp98jZA";   // "anon" or "publishable" key ONLY. Never the service_role or secret key.
+const TEAM_EMAIL = "jefitzrandiejamona@gmail.com";
 
 (function () {
   const file = name => SUPABASE_URL + "/storage/v1/object/" + name;
