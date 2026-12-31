@@ -84,7 +84,7 @@
 <script src="js/shell.js"></script>
 <script>
 (function(){
-  var HASH="e2186dbdb1bb4193608605e84f33208765b5693b55edd4f730a719a100eeea6f";   // sha-256 of the password. The starting password is: change-me
+  var HASH="15f4f8cf243c333659ffcd8d8708719841eee07105c3be472825dc25eca515a1";   //password
   var $=function(i){return document.getElementById(i)};
   function sha(t){return crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)).then(function(b){return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,"0")}).join("")})}
   function open(){$("gate").hidden=true;$("tools").hidden=false;}
@@ -142,6 +142,9 @@
     "ABCDEFGHIKLMNOPQRSTUVWXY".split("").forEach(function(l){add("still",l,0);});
     try{var meta=await(await fetch("../data/seq/meta.json")).json();meta.labels.forEach(function(l){var n=l.split("|")[0];if(!num.test(n)&&n!=="NONE")add("move",n,0);});}catch(e){}
     J("fsl-samples",[]).forEach(function(s){add("still",s.label,1);});
+    // also list what the models in this browser already know (e.g. the shared model)
+    J("fsl-labels",[]).forEach(function(n){add("still",n,0);});
+    J("fsl-seq-labels",[]).forEach(function(l){var n=l.split("|")[0];if(!num.test(n)&&n!=="NONE")add("move",n,0);});
     (await ask((await store()).getAll())).forEach(function(r){add("move",r.label,1);});
     var q=$("find").value.toUpperCase(),groups={Letters:[],Numbers:[],Words:[],Phrases:[]};
     Object.values(all).sort(function(a,b){return a.name.localeCompare(b.name,"en",{numeric:true});}).forEach(function(s){

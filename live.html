@@ -240,6 +240,11 @@ THANK YOU</textarea></div>
       const o = wordModel.predict(t), raw = o.dataSync();
       const p = new Float32Array(wordNames.length);
       for (let i = 0; i < raw.length; i++) p[wordGroup[i]] += raw[i];
+      // Never output number words, or signs switched off in Team > My signs
+      const off = JSON.parse(localStorage.getItem("fsl-removed") || "{}");
+      wordNames.forEach((n, i) => {
+        if (/^(ZERO|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)$/i.test(n) || off["move:" + n]) p[i] = 0;
+      });
       const k = argmax(p);
       const top = Array.from(p, (c, i) => [i, c]).sort((u, w) => w[1] - u[1]).slice(0, 3)
         .map(([i, c]) => wordNames[i].toLowerCase() + " " + (c * 100).toFixed(0) + "%").join("  |  ");
